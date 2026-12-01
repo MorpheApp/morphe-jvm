@@ -1,0 +1,11 @@
+--- a/packages/openjdk-25/build.sh
++++ b/packages/openjdk-25/build.sh
+@@ -53,7 +53,7 @@
+ 	# (disabling both commits is necessary,
+ 	# if either one is disabled alone, respective crash still happens)
+ 	if [[ "$TERMUX_ARCH" == "arm" ]]; then
+-		__jvm_features="-g1gc,-link-time-opt"
++		__jvm_features="-link-time-opt"
+ 	fi
+ }
+
