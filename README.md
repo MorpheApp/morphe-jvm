@@ -24,6 +24,13 @@ diffs of the recipe itself (`*.diff`), and patches of the OpenJDK sources (`*.pa
   to Termux as [termux-packages#33790](https://github.com/termux/termux-packages/issues/33790), and
   no longer needed once the recipe fixes it.
 
+- `morphe-0002-cds-sort-metadata-objects-without-qsort.patch`: a JVM that records for an AOT cache
+  writes what it recorded as it exits, and sorts the metadata objects for that with `qsort()`, so
+  the ones with embedded pointers come last. The `qsort()` of Android up to 16 switches to an
+  insertion sort once a pass swaps nothing, which takes quadratic time on such a list, and the JVM
+  kept a core busy for minutes after a run instead of exiting in seconds. The lists are in id order
+  already, so the patch partitions them in one pass.
+
 Everything else is the recipe of Termux as it is.
 
 ## The runtime
