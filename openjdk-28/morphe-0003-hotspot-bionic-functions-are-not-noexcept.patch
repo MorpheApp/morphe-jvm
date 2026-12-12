@@ -1,0 +1,24 @@
+Subject: [PATCH] hotspot: bionic functions are not noexcept
+
+HotSpot forbids some C library functions by declaring them again with a
+deprecated attribute, and on Linux it marks those declarations noexcept to
+match glibc. Bionic declares them without an exception specification, so
+clang rejects the mismatch ("exception specification in declaration does not
+match previous declaration"). Leave noexcept off on Android, as is done for
+BSD and Windows.
+---
+--- a/src/hotspot/share/utilities/compilerWarnings.hpp
++++ b/src/hotspot/share/utilities/compilerWarnings.hpp
+@@ -128,7 +128,12 @@
+ 
+ // Both Linux and AIX C libraries declare functions noexcept.
+ // Neither BSD nor Windows C libraries declare functions noexcept.
++// Bionic is a Linux C library that does not declare them noexcept either.
++#ifdef __ANDROID__
++#define FORBIDDEN_FUNCTION_COND_NOEXCEPT_noexcept
++#else
+ #define FORBIDDEN_FUNCTION_COND_NOEXCEPT_noexcept NOT_WINDOWS(NOT_BSD(noexcept))
++#endif
+ #define FORBIDDEN_FUNCTION_COND_NOEXCEPT_
+ 
+ #ifndef FORBIDDEN_FUNCTION_IMPORT_SPEC
