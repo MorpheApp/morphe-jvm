@@ -1,21 +1,25 @@
 name: Release
 
-# Builds the openjdk-25 package of Termux with the patches of this repository for each ABI Morphe
-# embeds a JVM for, and publishes each as a runtime with the Termux libraries it links against,
-# next to the corresponding source. Termux keeps the latest build of a package alone, so the app
-# downloads the runtimes from here.
+# Builds an openjdk-28 package, derived from the openjdk-25 recipe of Termux, with the patches of
+# this repository for each ABI Morphe embeds a JVM for, and publishes each as a runtime with the
+# Termux libraries it links against, next to the corresponding source. Termux keeps the latest
+# build of a package alone, so the app downloads the runtimes from here.
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release the runtimes go to, such as jdk-25.0.5.1-1
+        description: Release the runtimes go to, such as jdk-28-ea28-1
         required: true
       termux-packages:
         description: Branch, tag or commit of termux/termux-packages whose recipe and scripts build the runtime
         default: master
       prerelease:
         description: Publish as a pre-release, for a runtime still being tested
+        type: boolean
+        default: true
+      publish:
+        description: Publish a release. Off, the runtimes stay in the artifacts of the run
         type: boolean
         default: true
 
@@ -73,7 +77,7 @@ jobs:
       - name: Build
         working-directory: ../termux-packages
         # shellcheck disable=SC2086
-        run: ./scripts/run-docker.sh ./build-package.sh -I -f -a ${{ matrix.arch }} $LIBRARIES openjdk-25
+        run: ./scripts/run-docker.sh ./build-package.sh -I -f -a ${{ matrix.arch }} $LIBRARIES openjdk-28
 
       - name: Bundle
         env:
@@ -107,12 +111,12 @@ jobs:
           git -C ../termux-packages checkout -q "$COMMIT" -- packages/openjdk-25
           ./prepare.sh ../termux-packages
           mkdir dist
-          tar -C ../termux-packages/packages -c openjdk-25 | xz -T0 > dist/openjdk-recipe.tar.xz
+          tar -C ../termux-packages/packages -c openjdk-28 | xz -T0 > dist/openjdk-recipe.tar.xz
           # The recipe only sets variables and defines functions until a build step calls them
           eval "$(
             set +u
             # shellcheck source=/dev/null
-            . ../termux-packages/packages/openjdk-25/build.sh
+            . ../termux-packages/packages/openjdk-28/build.sh
             printf 'url=%q sha256=%q\n' "$TERMUX_PKG_SRCURL" "$TERMUX_PKG_SHA256"
           )"
           curl -fsSL --retry 3 -o dist/openjdk-source.tar.gz "$url"
@@ -126,6 +130,7 @@ jobs:
 
   release:
     needs: [resolve, build, sources]
+    if: inputs.publish
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -144,7 +149,7 @@ jobs:
         run: |
           cd dist
           {
-            echo "Built from ${GITHUB_REPOSITORY}@${GITHUB_SHA} with termux/termux-packages@$COMMIT: openjdk-25 and $LIBRARIES"
+            echo "Built from ${GITHUB_REPOSITORY}@${GITHUB_SHA} with termux/termux-packages@$COMMIT: openjdk-28 (from openjdk-25) and $LIBRARIES"
             echo
             echo '```'
             for arch in aarch64 arm x86_64; do echo "$arch: $(cat "build-$arch.txt")"; done

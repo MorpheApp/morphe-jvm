@@ -1,0 +1,22 @@
+
+
+diff --git a/make/common/JdkNativeCompilation.gmk b/make/common/JdkNativeCompilation.gmk
+index 29001e09bd08a..73940f721b20e 100644
+--- a/make/common/JdkNativeCompilation.gmk
++++ b/make/common/JdkNativeCompilation.gmk
+@@ -48,13 +48,8 @@ else ifeq ($(call isCompiler, clang), true)
+     SetExecutableOrigin =
+     SetSharedLibraryOrigin =
+   else
+-    ifeq ($(call isTargetOs, linux), true)
+-      SetExecutableOrigin = \
+-          -Wl,-rpath,\$(DOLLAR)ORIGIN$1 -Wl,--disable-new-dtags
+-    else
+-      SetExecutableOrigin = \
+-          -Wl,-rpath,\$(DOLLAR)ORIGIN$1
+-    endif
++    SetExecutableOrigin = \
++        -Wl,-rpath,\$(DOLLAR)ORIGIN$1
+ 
+     ifeq ($(call isTargetOs, arm), true)
+       SetSharedLibraryOrigin = \

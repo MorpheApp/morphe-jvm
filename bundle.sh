@@ -25,10 +25,10 @@ extract() {
     dpkg-deb -x "$deb" "$work/$1"
 }
 
-runtime=$work/runtime/openjdk-25
-extract openjdk-25
+runtime=$work/runtime/openjdk-28
+extract openjdk-28
 mkdir -p "$(dirname "$runtime")"
-cp -a "$work/openjdk-25/$prefix/lib/jvm/java-25-openjdk" "$runtime"
+cp -a "$work/openjdk-28/$prefix/lib/jvm/java-28-openjdk" "$runtime"
 # What only a JDK installed in Termux uses. cacerts links to the certificates of Termux
 rm -rf "$runtime/demo" "$runtime/etc" "$runtime/include" "$runtime/man" "$runtime/lib/src.zip" "$runtime/lib/security/cacerts"
 
@@ -69,4 +69,4 @@ while [ ${#pending[@]} -gt 0 ]; do
     done
 done
 
-tar -C "$work/runtime" -c openjdk-25 | xz -T0 -9 > "$output/openjdk-$arch.tar.xz"
+tar -C "$work/runtime" -c openjdk-28 | xz -T0 -9 > "$output/openjdk-$arch.tar.xz"

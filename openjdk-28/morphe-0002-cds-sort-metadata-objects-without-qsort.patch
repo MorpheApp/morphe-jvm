@@ -1,0 +1,56 @@
+Subject: [PATCH] cds: sort metadata objects without qsort
+
+ArchiveBuilder::sort_metadata_objs() sorts each list of source objects with
+qsort(), so that the ones with embedded pointers come last. The qsort() of
+bionic up to Android 16 switches to an insertion sort over the whole range
+once a partitioning pass swaps nothing, which such a list brings about, and
+then takes quadratic time. Writing the AOT configuration of a run that loaded
+a few hundred thousand metadata objects then keeps the VM thread busy for many
+minutes while the JVM exits.
+
+The lists are in id order, which is the order within each group, so a stable
+partition gives the same result in linear time.
+---
+ src/hotspot/share/cds/archiveBuilder.cpp | 28 ++++++++++++++++++++++--
+ 1 file changed, 26 insertions(+), 2 deletions(-)
+
+--- a/src/hotspot/share/cds/archiveBuilder.cpp
++++ b/src/hotspot/share/cds/archiveBuilder.cpp
+@@ -612,9 +612,35 @@
+   }
+ }
+ 
++// The lists are in id order, so moving the objects with embedded pointers behind
++// the others, each group in the order it has, sorts them by compare_src_objs().
++// Not left to qsort(), which some C libraries switch to an insertion sort once a
++// pass swaps nothing, and which then takes quadratic time for lists like these.
+ void ArchiveBuilder::sort_metadata_objs() {
+-  _rw_src_objs.objs()->sort(compare_src_objs);
+-  _ro_src_objs.objs()->sort(compare_src_objs);
++  auto sort = [] (GrowableArray<SourceObjInfo*>* objs) {
++    ResourceMark rm;
++    GrowableArray<SourceObjInfo*> with_pointers(objs->length());
++    int sorted = 0;
++    for (int i = 0; i < objs->length(); i++) {
++      SourceObjInfo* info = objs->at(i);
++      assert(info->id() == i, "must be in id order");
++      if (info->has_embedded_pointer()) {
++        with_pointers.append(info);
++      } else {
++        objs->at_put(sorted++, info);
++      }
++    }
++    for (int i = 0; i < with_pointers.length(); i++) {
++      objs->at_put(sorted++, with_pointers.at(i));
++    }
++#ifdef ASSERT
++    for (int i = 1; i < objs->length(); i++) {
++      assert(compare_src_objs(objs->adr_at(i - 1), objs->adr_at(i)) < 0, "must be sorted");
++    }
++#endif
++  };
++  sort(_rw_src_objs.objs());
++  sort(_ro_src_objs.objs());
+ }
+ 
+ void ArchiveBuilder::dump_rw_metadata() {

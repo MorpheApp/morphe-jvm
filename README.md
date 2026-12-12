@@ -6,6 +6,16 @@ own. This repository builds that package with the few changes Morphe needs on to
 the runtimes the app embeds as releases. Termux keeps the latest build of each package alone, so
 the app downloads them from here.
 
+## JDK 28 early access
+
+This branch builds the early-access tag `jdk-28+28` instead of 25, as an experiment. Termux has no
+recipe for 28, so `prepare.sh` derives `openjdk-28` from its `openjdk-25` recipe, and
+`openjdk-28/` holds the patches of Termux rebased onto 28 next to the ones of Morphe. Of the 37
+patches of Termux, 0027, 0032 and 0033 are upstream in 28 and left out. 0013 lost its x86 part,
+which 28 no longer needs. 0015 moved to `os_posix.cpp`, where `os::jvm_path` now lives, 0023 has
+the new places of the temporary and debug directories, and 0034 changes `SetExecutableOrigin` in
+`JdkNativeCompilation.gmk`. The boot JDK is the early-access build of the same tag.
+
 ## Changes to Termux
 
 `openjdk-25/` holds the changes `prepare.sh` makes to the `openjdk-25` recipe of termux-packages:

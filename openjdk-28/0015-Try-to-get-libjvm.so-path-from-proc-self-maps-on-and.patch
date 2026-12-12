@@ -1,0 +1,73 @@
+From aba494431b806f8414a7139334a21348f227cec7 Mon Sep 17 00:00:00 2001
+From: Duy Tran Khanh <40482367+khanhduytran0@users.noreply.github.com>
+Date: Fri, 25 Jun 2021 17:19:24 +0700
+Subject: [PATCH 18/37] Try to get libjvm.so path from /proc/self/maps on
+ android
+
+---
+
+diff --git a/src/hotspot/os/posix/os_posix.cpp b/src/hotspot/os/posix/os_posix.cpp
+index f9c7041290293..51542297d7835 100644
+--- a/src/hotspot/os/posix/os_posix.cpp
++++ b/src/hotspot/os/posix/os_posix.cpp
+@@ -1118,6 +1118,32 @@ bool os::same_files(const char* file1, const char* file2) {
+ 
+ static char saved_jvm_path[MAXPATHLEN] = {0};
+ 
++#ifdef __ANDROID__
++static bool read_so_path_from_maps(const char* so_name, char* buf, int buflen) {
++  FILE *fp = fopen("/proc/self/maps", "r");
++  assert(fp, "Failed to open /proc/self/maps");
++  if (!fp) {
++    return false;
++  }
++
++  char maps_buffer[2048];
++  while (fgets(maps_buffer, 2048, fp) != nullptr) {
++    if (strstr(maps_buffer, so_name) == nullptr) {
++      continue;
++    }
++
++    char *so_path = strchr(maps_buffer, '/');
++    so_path[strlen(so_path) - 1] = '\0'; // Cut trailing \n
++    jio_snprintf(buf, buflen, "%s", so_path);
++    fclose(fp);
++    return true;
++  }
++
++  fclose(fp);
++  return false;
++}
++#endif
++
+ // Find the full path to the current module, libjvm.so
+ void os::jvm_path(char *buf, jint buflen) {
+   // Error checking.
+@@ -1153,6 +1179,19 @@ void os::jvm_path(char *buf, jint buflen) {
+   }
+   fname = dli_fname;
+ #endif // AIX
++#ifdef __ANDROID__
++  if (fname[0] == '\0') {
++    return;
++  }
++
++  if (strchr(fname, '/') == nullptr) {
++    bool ok = read_so_path_from_maps(fname, buf, buflen);
++    assert(ok, "unable to turn relative libjvm.so path into absolute");
++    return;
++  }
++
++  snprintf(buf, buflen, "%s", fname);
++#else // !__ANDROID__
+   char* rp = nullptr;
+   if (fname[0] != '\0') {
+     rp = os::realpath(fname, buf, buflen);
+@@ -1200,6 +1239,7 @@ void os::jvm_path(char *buf, jint buflen) {
+       }
+     }
+   }
++#endif // __ANDROID__
+ 
+   strncpy(saved_jvm_path, buf, MAXPATHLEN);
+   saved_jvm_path[MAXPATHLEN - 1] = '\0';

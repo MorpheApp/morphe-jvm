@@ -1,0 +1,17 @@
+avoids:
+ld.lld: error: version script assignment of 'local' to symbol '_fini' failed: symbol not defined
+ld.lld: error: version script assignment of 'local' to symbol '_init' failed: symbol not defined
+
+diff --git a/make/data/hotspot-symbols/version-script-clang.txt b/make/data/hotspot-symbols/version-script-clang.txt
+index 351d64fdd1d57..78c67147c6076 100644
+--- a/make/data/hotspot-symbols/version-script-clang.txt
++++ b/make/data/hotspot-symbols/version-script-clang.txt
+@@ -1,8 +1,4 @@
+ SUNWprivate_1.1 {
+   global:
+     *;
+-
+-  local:
+-    _fini;
+-    _init;
+ };

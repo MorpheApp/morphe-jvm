@@ -1,0 +1,42 @@
+--- a/packages/openjdk-28/build.sh
++++ b/packages/openjdk-28/build.sh
+@@ -2,11 +2,11 @@
+ TERMUX_PKG_DESCRIPTION="Java development kit and runtime"
+ TERMUX_PKG_LICENSE="GPL-2.0"
+ TERMUX_PKG_MAINTAINER="@termux"
+-TERMUX_PKG_VERSION="25.0.5.1"
+-TERMUX_PKG_SRCURL="https://github.com/openjdk/jdk25u/archive/refs/tags/jdk-${TERMUX_PKG_VERSION}-ga.tar.gz"
+-TERMUX_PKG_SHA256=b4a28f325bc5f38f87c13489a5825613bba78a0e55ebe4202a993e982c62922e
+-TERMUX_PKG_AUTO_UPDATE=true
+-TERMUX_PKG_UPDATE_VERSION_REGEXP='25\.\d+\.\d+(\.\d+)*(?=-ga)'
++# An early-access build of the mainline repository, pinned to one tag
++TERMUX_PKG_VERSION="28.0.0~ea28"
++TERMUX_PKG_SRCURL="https://github.com/openjdk/jdk/archive/refs/tags/jdk-28+28.tar.gz"
++TERMUX_PKG_SHA256=db3d6c240821944b3e909e159b35e3124316aaf365cde8aff60cf14c1ccdfd6f
++TERMUX_PKG_AUTO_UPDATE=false
+ TERMUX_PKG_DEPENDS="ca-certificates-java, libandroid-shmem, libandroid-spawn, libiconv, libjpeg-turbo, zlib, littlecms, alsa-plugins"
+ TERMUX_PKG_BUILD_DEPENDS="cups, fontconfig, libxrandr, libxt, xorgproto, alsa-lib"
+ # openjdk-28-x is recommended because X11 separation is still very experimental.
+@@ -28,9 +28,10 @@
+ termux_step_host_build() {
+ 	# precompiled JDK release for GNU/Linux to use as host JDK for bootstrapping
+ 	# does not need to exactly match the TERMUX_PKG_VERSION
+-	JDK_BINURL="https://download.java.net/java/GA/jdk25/bd75d5f9689641da8e1daabeccb5528b/36/GPL/openjdk-28_linux-x64_bin.tar.gz"
+-	JDK_BINARCHIVE="${TERMUX_PKG_CACHEDIR}/openjdk-28_linux-x64_bin.tar.gz"
+-	JDK_BINSHA256=59cdcaf255add4721de38eb411d4ecfe779356b61fb671aee63c7dec78054c2b
++	# 28 builds with a boot JDK of 27 or 28, so the early-access build of the same tag
++	JDK_BINURL="https://download.java.net/java/early_access/jdk28/28/GPL/openjdk-28-ea+28_linux-x64_bin.tar.gz"
++	JDK_BINARCHIVE="${TERMUX_PKG_CACHEDIR}/openjdk-28-ea+28_linux-x64_bin.tar.gz"
++	JDK_BINSHA256=f5a9ad11616217b0a5da48437b330a613c7cae7b263365fc48ae068feedd7133
+ 	termux_download "$JDK_BINURL" "$JDK_BINARCHIVE" "$JDK_BINSHA256"
+ 	tar -xf "$JDK_BINARCHIVE" --strip-components=1 -C "$TERMUX_PKG_HOSTBUILD_DIR"
+ }
+@@ -53,7 +54,7 @@
+ 	# (disabling both commits is necessary,
+ 	# if either one is disabled alone, respective crash still happens)
+ 	if [[ "$TERMUX_ARCH" == "arm" ]]; then
+-		__jvm_features="-g1gc,-link-time-opt"
++		__jvm_features="-link-time-opt"
+ 	fi
+ }
+ 
