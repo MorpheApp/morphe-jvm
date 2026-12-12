@@ -41,6 +41,18 @@ diffs of the recipe itself (`*.diff`), and patches of the OpenJDK sources (`*.pa
   kept a core busy for minutes after a run instead of exiting in seconds. The lists are in id order
   already, so the patch partitions them in one pass.
 
+- `morphe-0003-hotspot-bionic-functions-are-not-noexcept.patch`: HotSpot 28 forbids some C library
+  functions by declaring them again, `noexcept` on Linux to match glibc. Bionic declares them
+  without it, and clang rejects the mismatch, so the patch leaves `noexcept` off on Android.
+
+- `morphe-0004-arm-pass-math-intrinsic-doubles-in-core-registers-with-softfp.patch`: on 32-bit
+  ARM, the interpreter answered `Math.pow`, `abs`, `sqrt`, `exp`, `log`, `log10`, `sin`, `cos` and
+  `tan` with garbage until the caller was compiled: `Math.pow(2.0, 10.0)` was 1.0, and
+  `String.format("%.2f", 3.14159)` was `0.00`. Android builds for the softfp ABI, which passes
+  doubles to C functions in core registers, and the entries of these methods took it for the
+  hard-float one. The patch passes and returns them in core registers whenever the ABI is not
+  hard-float. Unchanged in 28, and on main as morphe-0003.
+
 Everything else is the recipe of Termux as it is.
 
 ## The runtime
