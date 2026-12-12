@@ -53,6 +53,10 @@ diffs of the recipe itself (`*.diff`), and patches of the OpenJDK sources (`*.pa
   hard-float one. The patch passes and returns them in core registers whenever the ABI is not
   hard-float. Unchanged in 28, and on main as morphe-0003.
 
+- `morphe-0005-arm-declare-fp_args-of-java_return_convention-for-softfp.patch`: 28 declares a
+  counter of `SharedRuntime::java_return_convention` for hard-float only but uses it for every ABI,
+  so the softfp build for 32-bit ARM did not compile.
+
 Everything else is the recipe of Termux as it is.
 
 ## The runtime

@@ -1,0 +1,19 @@
+Subject: [PATCH] arm: declare fp_args of java_return_convention for softfp too
+
+SharedRuntime::java_return_convention declares fp_args only when the ABI is
+hard-float, but returns int_args + fp_args for every ABI, so the softfp build
+of Android fails with "use of undeclared identifier 'fp_args'".
+---
+--- a/src/hotspot/cpu/arm/sharedRuntime_arm.cpp
++++ b/src/hotspot/cpu/arm/sharedRuntime_arm.cpp
+@@ -358,9 +358,8 @@
+ 
+ int SharedRuntime::java_return_convention(const BasicType *sig_bt, VMRegPair *regs, int total_args_passed) {
+   uint int_args = 0;
+-#ifdef __ABI_HARD__
++  // Stays 0 unless the ABI is hard-float, but the count at the end takes it either way
+   uint fp_args = 0;
+-#endif // __ABI_HARD__
+   for (int i = 0; i < total_args_passed; i++) {
+     switch (sig_bt[i]) {
+       case T_BOOLEAN:
