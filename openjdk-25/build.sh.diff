@@ -1,11 +1,11 @@
 --- a/packages/openjdk-25/build.sh
 +++ b/packages/openjdk-25/build.sh
-@@ -53,7 +53,7 @@
- 	# (disabling both commits is necessary,
- 	# if either one is disabled alone, respective crash still happens)
- 	if [[ "$TERMUX_ARCH" == "arm" ]]; then
+@@ -57,7 +57,7 @@
+ 		local arm_patch="$TERMUX_PKG_BUILDER_DIR/0038-arm-align-DataLayout-header-to-cells.diff"
+ 		echo "Applying patch: $(basename "$arm_patch")"
+ 		patch --silent -p1 < "$arm_patch"
 -		__jvm_features="-g1gc,-link-time-opt"
 +		__jvm_features="-link-time-opt"
  	fi
  }
-
+ 
