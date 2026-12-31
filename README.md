@@ -15,6 +15,7 @@ the OpenJDK sources, after the patches of Termux.
 | `morphe-0002` | all | The `qsort()` of Android up to 16 takes quadratic time on the lists an AOT recording sorts, so the JVM kept a core busy for minutes instead of exiting. The patch sorts them in one pass. |
 | `morphe-0003` | arm | The interpreter returned garbage from `Math.pow`, `abs`, `sqrt` and others, and `0.00` for `%.2f`, as it took the softfp ABI of Android for the hard-float one. |
 | `morphe-0004` | all | Clang turns a thread-local variable into a slow function call in builds for Android 9 and older, and the VM asks for the current thread all the time. The patch keeps it in the thread slot Android leaves to apps since version 10: C2 compiles 7% faster on a Cortex-A53. Nothing else in the process may use the slot. |
+| `morphe-0005` | arm | Hashes with the SHA-1 instructions of ARMv8, which the 32-bit port did not use: 350 MB/s instead of 38 on a Cortex-A53. Every DEX file has a SHA-1 of its content. |
 
 Each patch explains its cause in full. `morphe-0001`, for a hang of every clang build on 32-bit ARM,
 is now part of Termux ([#33790](https://github.com/termux/termux-packages/issues/33790)), so building

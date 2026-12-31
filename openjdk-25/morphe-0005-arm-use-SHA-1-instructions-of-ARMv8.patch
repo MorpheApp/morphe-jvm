@@ -1,0 +1,191 @@
+Subject: [PATCH] arm: use the SHA-1 instructions of ARMv8
+
+The 32-bit ARM port has no SHA-1 intrinsic, so MessageDigest hashes with the
+Java code, at 38 MB/s on a Cortex-A53 with 1.25 GHz. The header of every DEX
+file has the SHA-1 of the rest of the file, so a patched app that has 400 MB of
+them takes 11 seconds of CPU time for these alone.
+
+CPUs with ARMv8 have the SHA instructions in their 32-bit mode too if they have
+them at all, which the kernel tells in AT_HWCAP2. Hash with them there, at
+350 MB/s on the same CPU.
+---
+ src/hotspot/cpu/arm/stubGenerator_arm.cpp          |  11 +++
+ src/hotspot/cpu/arm/vm_version_arm_32.cpp          |  16 +++-
+ src/hotspot/os_cpu/linux_arm/sha1_linux_arm.S      | 109 +++++++++++++++++++++
+ 3 files changed, 134 insertions(+), 2 deletions(-)
+
+--- a/src/hotspot/cpu/arm/stubGenerator_arm.cpp
++++ b/src/hotspot/cpu/arm/stubGenerator_arm.cpp
+@@ -159,6 +159,12 @@
+   }
+ };
+ 
++// In sha1_linux_arm.S
++extern "C" {
++  void _SHA1_implCompress(jbyte* buf, jint* state);
++  jint _SHA1_implCompressMB(jbyte* buf, jint* state, jint ofs, jint limit);
++}
++
+ class StubGenerator: public StubCodeGenerator {
+ 
+ #ifdef PRODUCT
+@@ -3195,6 +3201,11 @@
+       StubRoutines::_cipherBlockChaining_decryptAESCrypt = generate_cipherBlockChaining_decryptAESCrypt();
+     }
+ #endif // COMPILE_CRYPTO
++
++    if (UseSHA1Intrinsics) {
++      StubRoutines::_sha1_implCompress   = CAST_FROM_FN_PTR(address, _SHA1_implCompress);
++      StubRoutines::_sha1_implCompressMB = CAST_FROM_FN_PTR(address, _SHA1_implCompressMB);
++    }
+ #endif // COMPILER2
+   }
+ 
+--- a/src/hotspot/cpu/arm/vm_version_arm_32.cpp
++++ b/src/hotspot/cpu/arm/vm_version_arm_32.cpp
+@@ -32,6 +32,9 @@
+ #include "runtime/stubCodeGenerator.hpp"
+ #include "runtime/vm_version.hpp"
+ 
++#include <asm/hwcap.h>
++#include <sys/auxv.h>
++
+ int  VM_Version::_stored_pc_adjustment = 4;
+ int  VM_Version::_arm_arch             = 5;
+ bool VM_Version::_is_initialized       = false;
+@@ -221,12 +224,21 @@
+     FLAG_SET_DEFAULT(UseMD5Intrinsics, false);
+   }
+ 
+-  if (UseSHA) {
++  // The 32-bit mode of ARMv8 has the SHA instructions too
++  if ((getauxval(AT_HWCAP2) & HWCAP2_SHA1) != 0) {
++    if (FLAG_IS_DEFAULT(UseSHA)) {
++      FLAG_SET_DEFAULT(UseSHA, true);
++    }
++  } else if (UseSHA) {
+     warning("SHA instructions are not available on this CPU");
+     FLAG_SET_DEFAULT(UseSHA, false);
+   }
+ 
+-  if (UseSHA1Intrinsics) {
++  if (UseSHA) {
++    if (FLAG_IS_DEFAULT(UseSHA1Intrinsics)) {
++      FLAG_SET_DEFAULT(UseSHA1Intrinsics, true);
++    }
++  } else if (UseSHA1Intrinsics) {
+     warning("Intrinsics for SHA-1 crypto hash functions not available on this CPU.");
+     FLAG_SET_DEFAULT(UseSHA1Intrinsics, false);
+   }
+--- /dev/null
++++ b/src/hotspot/os_cpu/linux_arm/sha1_linux_arm.S
+@@ -0,0 +1,109 @@
++/*
++ * This code is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License version 2 only, as
++ * published by the Free Software Foundation.
++ *
++ * This code is distributed in the hope that it will be useful, but WITHOUT
++ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
++ * version 2 for more details (a copy is included in the LICENSE file that
++ * accompanied this code).
++ *
++ * You should have received a copy of the GNU General Public License version
++ * 2 along with this work; if not, write to the Free Software Foundation,
++ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
++ *
++ */
++
++#include "defs.S.inc"
++
++        # SHA-1 with the instructions of ARMv8, only called if the CPU has them.
++        #
++        # q0 - q3    the message schedule
++        # q8 - q11   the constants of the four stages
++        # q12        a, b, c and d
++        # q13, q15   e, and the e of the next four rounds
++        # q14        the schedule plus the constant
++
++        .arch   armv8-a
++        .fpu    crypto-neon-fp-armv8
++
++        # Four rounds with w0, then w0 becomes the words 16 later unless they are the last ones
++        .macro  FOUR_ROUNDS op, k, e, next, w0, w1, w2, w3, last=0
++        vadd.i32        q14, \w0, \k
++        sha1h.32        \next, q12
++        \op\().32       q12, \e, q14
++        .if     \last == 0
++        sha1su0.32      \w0, \w1, \w2
++        sha1su1.32      \w0, \w3
++        .endif
++        .endm
++
++        .text
++        # Support for void sha1_implCompress(jbyte* buf, jint* state)
++DECLARE_FUNC(_SHA1_implCompress):
++        mov     r2, #0
++        mov     r3, #0
++
++        # Support for jint sha1_implCompressMB(jbyte* buf, jint* state, jint ofs, jint limit)
++        # Returns the offset after the last block, the first one greater than limit
++DECLARE_FUNC(_SHA1_implCompressMB):
++        ldr             ip, =0x5a827999
++        vdup.32         q8, ip
++        ldr             ip, =0x6ed9eba1
++        vdup.32         q9, ip
++        ldr             ip, =0x8f1bbcdc
++        vdup.32         q10, ip
++        ldr             ip, =0xca62c1d6
++        vdup.32         q11, ip
++        vld1.32         {q12}, [r1]!
++        vld1.32         {d26[0]}, [r1]
++        sub             r1, r1, #16
++
++sha1_block:
++        vld1.8          {q0, q1}, [r0]!
++        vld1.8          {q2, q3}, [r0]!
++        vrev32.8        q0, q0
++        vrev32.8        q1, q1
++        vrev32.8        q2, q2
++        vrev32.8        q3, q3
++
++        FOUR_ROUNDS     sha1c, q8, q13, q15, q0, q1, q2, q3
++        FOUR_ROUNDS     sha1c, q8, q15, q13, q1, q2, q3, q0
++        FOUR_ROUNDS     sha1c, q8, q13, q15, q2, q3, q0, q1
++        FOUR_ROUNDS     sha1c, q8, q15, q13, q3, q0, q1, q2
++        FOUR_ROUNDS     sha1c, q8, q13, q15, q0, q1, q2, q3
++
++        FOUR_ROUNDS     sha1p, q9, q15, q13, q1, q2, q3, q0
++        FOUR_ROUNDS     sha1p, q9, q13, q15, q2, q3, q0, q1
++        FOUR_ROUNDS     sha1p, q9, q15, q13, q3, q0, q1, q2
++        FOUR_ROUNDS     sha1p, q9, q13, q15, q0, q1, q2, q3
++        FOUR_ROUNDS     sha1p, q9, q15, q13, q1, q2, q3, q0
++
++        FOUR_ROUNDS     sha1m, q10, q13, q15, q2, q3, q0, q1
++        FOUR_ROUNDS     sha1m, q10, q15, q13, q3, q0, q1, q2
++        FOUR_ROUNDS     sha1m, q10, q13, q15, q0, q1, q2, q3
++        FOUR_ROUNDS     sha1m, q10, q15, q13, q1, q2, q3, q0
++        FOUR_ROUNDS     sha1m, q10, q13, q15, q2, q3, q0, q1
++
++        FOUR_ROUNDS     sha1p, q11, q15, q13, q3, q0, q1, q2
++        FOUR_ROUNDS     sha1p, q11, q13, q15, q0, q1, q2, q3, 1
++        FOUR_ROUNDS     sha1p, q11, q15, q13, q1, q2, q3, q0, 1
++        FOUR_ROUNDS     sha1p, q11, q13, q15, q2, q3, q0, q1, 1
++        FOUR_ROUNDS     sha1p, q11, q15, q13, q3, q0, q1, q2, 1
++
++        # Add the state before the block and store the sum
++        vld1.32         {q14}, [r1]!
++        vld1.32         {d30[0]}, [r1]
++        vadd.i32        q12, q12, q14
++        vadd.i32        d26, d26, d30
++        vst1.32         {d26[0]}, [r1]
++        sub             r1, r1, #16
++        vst1.32         {q12}, [r1]
++
++        add             r2, r2, #64
++        cmp             r2, r3
++        ble             sha1_block
++
++        mov             r0, r2
++        bx              lr
