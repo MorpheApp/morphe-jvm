@@ -1,0 +1,160 @@
+Subject: [PATCH] android: keep the current thread in the app slot of the thread control block
+
+Builds for Android below API level 29 have no thread-local variables: clang
+turns an access to one into a call of __emutls_get_address(), which saves the
+registers, executes a memory barrier and calls pthread_getspecific(). HotSpot
+keeps the current thread in such a variable and asks for it all the time, the
+compilers with almost every node they create. On 32-bit ARM, these calls took
+5 percent of the time of the C2 threads, and C2 is 7 percent faster without.
+
+Since API level 29, bionic leaves a slot of the thread control block to apps,
+TLS_SLOT_APP, which takes two instructions to read. Keep the current thread
+there, and get it from pthread_getspecific() on older versions, which used the
+slot for errno. The process must not have other code that uses the slot.
+---
+ src/hotspot/os/posix/threadLocalStorage_posix.cpp  | 14 +++++++++
+ src/hotspot/share/runtime/thread.cpp               |  6 ++++
+ src/hotspot/share/runtime/thread.hpp               |  6 ++++
+ src/hotspot/share/runtime/threadLocalStorage.hpp   | 33 ++++++++++++++++++++++
+ 4 files changed, 59 insertions(+)
+
+--- a/src/hotspot/os/posix/threadLocalStorage_posix.cpp
++++ b/src/hotspot/os/posix/threadLocalStorage_posix.cpp
+@@ -25,9 +25,15 @@
+ #include "runtime/threadLocalStorage.hpp"
+ #include "utilities/debug.hpp"
+ #include <pthread.h>
++#ifdef __ANDROID__
++#include <android/api-level.h>
++#endif
+ 
+ static pthread_key_t _thread_key;
+ static bool _initialized = false;
++#ifdef __ANDROID__
++bool ThreadLocalStorage::_uses_app_slot = false;
++#endif
+ 
+ // Restore the thread pointer if the destructor is called. This is in case
+ // someone from JNI code sets up a destructor with pthread_key_create to run
+@@ -46,6 +52,9 @@
+   // and not see the actual error message or get a hs_err file
+   assert_status(rslt == 0, rslt, "pthread_key_create");
+   _initialized = true;
++#ifdef __ANDROID__
++  _uses_app_slot = android_get_device_api_level() >= 29;
++#endif
+ }
+ 
+ bool ThreadLocalStorage::is_initialized() {
+@@ -64,6 +73,11 @@
+ 
+ void ThreadLocalStorage::set_thread(Thread* current) {
+   assert(_initialized, "TLS not initialized yet!");
++#ifdef __ANDROID__
++  if (_uses_app_slot) {
++    *app_slot() = current;
++  }
++#endif
+   int rslt = pthread_setspecific(_thread_key, current);
+   assert_status(rslt == 0, rslt, "pthread_setspecific");
+ }
+--- a/src/hotspot/share/runtime/thread.cpp
++++ b/src/hotspot/share/runtime/thread.cpp
+@@ -52,7 +52,9 @@
+ #include "jfr/jfr.hpp"
+ #endif
+ 
++#ifndef __ANDROID__
+ THREAD_LOCAL Thread* Thread::_thr_current = nullptr;
++#endif
+ 
+ // ======= Thread ========
+ // Base class for all threads: VMThread, WatcherThread, ConcurrentMarkSweepThread,
+@@ -174,8 +176,10 @@
+ }
+ 
+ void Thread::initialize_thread_current() {
++#ifndef __ANDROID__
+   assert(_thr_current == nullptr, "Thread::current already initialized");
+   _thr_current = this;
++#endif
+   assert(ThreadLocalStorage::thread() == nullptr, "ThreadLocalStorage::thread already initialized");
+   ThreadLocalStorage::set_thread(this);
+   assert(Thread::current() == ThreadLocalStorage::thread(), "TLS mismatch!");
+@@ -183,7 +187,9 @@
+ 
+ void Thread::clear_thread_current() {
+   assert(Thread::current() == ThreadLocalStorage::thread(), "TLS mismatch!");
++#ifndef __ANDROID__
+   _thr_current = nullptr;
++#endif
+   ThreadLocalStorage::set_thread(nullptr);
+ }
+ 
+--- a/src/hotspot/share/runtime/thread.hpp
++++ b/src/hotspot/share/runtime/thread.hpp
+@@ -114,8 +114,10 @@
+   friend class JavaThread;
+  private:
+ 
++#ifndef __ANDROID__
+   // Current thread is maintained as a thread-local variable
+   static THREAD_LOCAL Thread* _thr_current;
++#endif
+ 
+   // On AArch64, the high order 32 bits are used by a "patching epoch" number
+   // which reflects if this thread has executed the required fences, after
+@@ -662,7 +664,11 @@
+ }
+ 
+ inline Thread* Thread::current_or_null() {
++#ifdef __ANDROID__
++  return ThreadLocalStorage::current_or_null();
++#else
+   return _thr_current;
++#endif
+ }
+ 
+ inline Thread* Thread::current_or_null_safe() {
+--- a/src/hotspot/share/runtime/threadLocalStorage.hpp
++++ b/src/hotspot/share/runtime/threadLocalStorage.hpp
+@@ -45,6 +45,39 @@
+   static void    set_thread(Thread* thread); // set current thread
+   static void    init();
+   static bool    is_initialized(); // can't use TLS prior to initialization
++
++#ifdef __ANDROID__
++ private:
++  // The slot of the thread control block that bionic leaves to apps since API level 29.
++  // Before, it held errno.
++  static const int _app_slot = 2;
++  static bool _uses_app_slot;
++
++  static Thread** app_slot() {
++    Thread** slots;
++#if defined(__arm__)
++    __asm__("mrc p15, 0, %0, c13, c0, 3" : "=r"(slots));
++#elif defined(__aarch64__)
++    __asm__("mrs %0, tpidr_el0" : "=r"(slots));
++#elif defined(__x86_64__)
++    __asm__("mov %%fs:0, %0" : "=r"(slots));
++#else
++#error "Not implemented for this architecture"
++#endif
++    return slots + _app_slot;
++  }
++
++ public:
++  // Below API level 29, clang turns a thread-local variable into a call of a function that
++  // executes a memory barrier and calls pthread_getspecific(). The VM asks for the current thread
++  // all the time, the compilers with almost every node they create, so it is not kept in one.
++  static Thread* current_or_null() {
++    if (_uses_app_slot) {
++      return *app_slot();
++    }
++    return is_initialized() ? thread() : nullptr;
++  }
++#endif
+ };
+ 
+ #endif // SHARE_RUNTIME_THREADLOCALSTORAGE_HPP
