@@ -11,7 +11,7 @@ the OpenJDK sources, after the patches of Termux.
 
 | Change | ABI | Why |
 | --- | --- | --- |
-| `build.sh.diff` | arm | Turns G1 back on. The recipe disables it together with LTO, but it runs with LTO off, and patched TikTok on a Redmi 9 in 132 s instead of 194 s with SerialGC. |
+| `build.sh.diff` | arm | Turns G1 back on. The recipe disables it together with LTO, but it runs with LTO off, and patched TikTok on a Redmi 9 in 132 s instead of 194 s with SerialGC. Also leaves out the frame pointers of the VM, which it never reads in Thumb code: C2 compiles 5% faster on a Cortex-A53. |
 | `morphe-0002` | all | The `qsort()` of Android up to 16 takes quadratic time on the lists an AOT recording sorts, so the JVM kept a core busy for minutes instead of exiting. The patch sorts them in one pass. |
 | `morphe-0003` | arm | The interpreter returned garbage from `Math.pow`, `abs`, `sqrt` and others, and `0.00` for `%.2f`, as it took the softfp ABI of Android for the hard-float one. |
 

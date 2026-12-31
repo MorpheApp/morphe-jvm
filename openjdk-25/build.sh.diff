@@ -1,11 +1,13 @@
 --- a/packages/openjdk-25/build.sh
 +++ b/packages/openjdk-25/build.sh
-@@ -57,7 +57,7 @@
+@@ -57,7 +57,9 @@
  		local arm_patch="$TERMUX_PKG_BUILDER_DIR/0038-arm-align-DataLayout-header-to-cells.diff"
  		echo "Applying patch: $(basename "$arm_patch")"
  		patch --silent -p1 < "$arm_patch"
 -		__jvm_features="-g1gc,-link-time-opt"
 +		__jvm_features="-link-time-opt"
++		# The VM never reads the frame pointers of Thumb code
++		CXXFLAGS+=" -fomit-frame-pointer -momit-leaf-frame-pointer"
  	fi
  }
  
